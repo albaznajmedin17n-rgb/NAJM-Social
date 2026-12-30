@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#4B1D6B"><title>NAJM Social</title><link rel="manifest" href="manifest.json"><style>
+:root{--c:#fff;--bg:#f6f3fa;--t:#1d1426;--l:#ddd3e8}
+@media(prefers-color-scheme:dark){:root{--c:#1e1628;--bg:#120c18;--t:#f1eaf7;--l:#382a48}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--t)}
+header{position:sticky;top:0;background:#4B1D6B;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:700}
+header img{width:30px;vertical-align:middle;margin-inline-end:8px}
+main{max-width:600px;margin:auto;padding:12px}
+.card{background:var(--c);border:1px solid var(--l);border-radius:14px;padding:12px;margin-bottom:12px}
+input,textarea{width:100%;padding:10px;margin:4px 0;border:1px solid var(--l);border-radius:10px;background:var(--c);color:var(--t);font:inherit}
+button{background:#4B1D6B;color:#fff;border:0;border-radius:10px;padding:9px 16px;font:inherit}
+button.q{background:none;color:inherit}
+.ph{width:100%;border-radius:10px}p{white-space:pre-wrap;overflow-wrap:anywhere}small{opacity:.6}
+</style></head><body>
+<header><span><img src="icon-192.png" alt="">NAJM Social</span><button class="q" id="out" hidden></button></header><main id="m"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<script>
+const SB_URL='PASTE_URL', SB_KEY='PASTE_ANON_KEY';
+const ar=navigator.language.startsWith('ar');document.documentElement.dir=ar?'rtl':'ltr';
+const T=ar?{in:'دخول',up:'إنشاء حساب',name:'الاسم (للحساب الجديد)',email:'البريد',pass:'كلمة المرور (6 أحرف على الأقل)',what:'بمَ تفكّر؟',post:'نشر',like:'إعجاب',com:'اكتب تعليقًا',send:'إرسال',del:'حذف',out:'خروج',sure:'حذف المنشور؟',setup:'أضف رابط Supabase والمفتاح داخل index.html'}:{in:'Log in',up:'Sign up',name:'Name (new accounts)',email:'Email',pass:'Password (6+ characters)',what:'Share something',post:'Post',like:'Like',com:'Write a comment',send:'Send',del:'Delete',out:'Log out',sure:'Delete this post?',setup:'Add your Supabase URL and key in index.html'};
+const m=document.getElementById('m'),out=document.getElementById('out');
+const el=(tag,props,...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids.filter(Boolean));return e};
+const btn=(text,fn,cls='')=>{const b=el('button',{textContent:text,className:cls});b.onclick=async()=>{b.disabled=true;await fn();b.disabled=false};return b};
+if(SB_URL.startsWith('PASTE'))m.textContent=T.setup;else{
+const db=supabase.createClient(SB_URL,SB_KEY);let me;
+const ok=r=>{if(r.error)alert(r.error.message);return !r.error};
+db.auth.onAuthStateChange((_,s)=>setTimeout(()=>{const id=s?.user.id||null;if(id===me)return;me=id;out.hidden=!me;me?feed():login()}));
+out.textContent=T.out;out.onclick=()=>db.auth.signOut();
+function login(){const n=el('input',{placeholder:T.name,maxLength:40}),e=el('input',{type:'email',placeholder:T.email}),p=el('input',{type:'password',placeholder:T.pass});
+m.replaceChildren(el('div',{className:'card'},n,e,p,
+btn(T.in,async()=>ok(await db.auth.signInWithPassword({email:e.value,password:p.value}))),' ',
+btn(T.up,async()=>ok(await db.auth.signUp({email:e.value,password:p.value,options:{data:{name:n.value}}})))))}
+async function feed(){
+const r=await db.from('posts').select('*,profiles!posts_user_id_fkey(name),likes(user_id),comments(id,body,profiles(name))').order('created_at',{ascending:false}).order('id',{referencedTable:'comments'}).limit(50);
+if(!ok(r))return;
+const t=el('textarea',{placeholder:T.what,maxLength:5000}),f=el('input',{type:'file',accept:'image/*'});
+const send=btn(T.post,async()=>{const file=f.files[0],body=t.value.trim();if(!file&&!body)return;let image=null;
+if(file){const path=me+'/'+crypto.randomUUID();if(!ok(await db.storage.from('photos').upload(path,file)))return;image=db.storage.from('photos').getPublicUrl(path).data.publicUrl}
+if(ok(await db.from('posts').insert({body,image})))await feed()});
+m.replaceChildren(el('div',{className:'card'},t,f,send),...r.data.map(p=>{
+const mine=p.likes.some(l=>l.user_id===me),c=el('input',{placeholder:T.com,maxLength:1000});
+return el('div',{className:'card'},
+el('b',{textContent:p.profiles.name}),' ',el('small',{textContent:new Date(p.created_at).toLocaleString()}),
+el('p',{textContent:p.body}),
+p.image&&el('img',{className:'ph',src:p.image,loading:'lazy'}),
+btn((mine?'★ ':'☆ ')+T.like+' '+p.likes.length,async()=>{ok(await(mine?db.from('likes').delete().match({post_id:p.id,user_id:me}):db.from('likes').insert({post_id:p.id})));await feed()},'q'),
+p.user_id===me&&btn(T.del,async()=>{if(confirm(T.sure)&&ok(await db.from('posts').delete().eq('id',p.id)))await feed()},'q'),
+...p.comments.map(x=>el('p',{},el('b',{textContent:x.profiles.name+': '}),x.body)),
+c,btn(T.send,async()=>{const body=c.value.trim();if(body&&ok(await db.from('comments').insert({post_id:p.id,body})))await feed()}))}))}
+}
+</script></body></html>
